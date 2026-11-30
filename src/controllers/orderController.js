@@ -386,17 +386,20 @@ exports.getDashboard = async (req, res, next) => {
 
     if (userRole === 'admin') {
       // Admin Dashboard Details: Today's Orders item counts and total amount (including shared snacks)
+      // Only include items that actually have orders placed today (total_qty > 0)
       const statsRes = await db.query(`
         SELECT t.name as tea_name, 
-               CAST(COALESCE(SUM(combined.quantity), 0) AS INT) as total_qty,
-               CAST(COALESCE(SUM(combined.amount), 0) AS FLOAT) as total_amt
-        FROM tea_items t
-        LEFT JOIN (
+               CAST(SUM(combined.quantity) AS INT) as total_qty,
+               CAST(SUM(combined.amount) AS FLOAT) as total_amt
+        FROM (
           SELECT tea_item_id, quantity, amount FROM tea_orders WHERE order_date = $1 AND status = 'ordered'
           UNION ALL
           SELECT tea_item_id, total_quantity AS quantity, amount FROM shared_snack_orders WHERE order_date = $1 AND status = 'ordered'
-        ) combined ON t.id = combined.tea_item_id
+        ) combined
+        JOIN tea_items t ON t.id = combined.tea_item_id
         GROUP BY t.id, t.name
+        HAVING SUM(combined.quantity) > 0
+        ORDER BY total_qty DESC
       `, [today]);
 
       // Calculate total overall amount
@@ -494,15 +497,17 @@ exports.getDashboard = async (req, res, next) => {
 
         const countsRes = await db.query(`
           SELECT t.name as tea_name, 
-                 CAST(COALESCE(SUM(combined.quantity), 0) AS INT) as total_qty,
-                 CAST(COALESCE(SUM(combined.amount), 0) AS FLOAT) as total_amt
-          FROM tea_items t
-          JOIN (
+                 CAST(SUM(combined.quantity) AS INT) as total_qty,
+                 CAST(SUM(combined.amount) AS FLOAT) as total_amt
+          FROM (
             SELECT tea_item_id, quantity, amount FROM tea_orders WHERE order_date = $1 AND status = 'ordered'
             UNION ALL
             SELECT tea_item_id, total_quantity AS quantity, amount FROM shared_snack_orders WHERE order_date = $1 AND status = 'ordered'
-          ) combined ON t.id = combined.tea_item_id
+          ) combined
+          JOIN tea_items t ON t.id = combined.tea_item_id
           GROUP BY t.id, t.name
+          HAVING SUM(combined.quantity) > 0
+          ORDER BY total_qty DESC
         `, [today]);
         todayBeverageCounts = countsRes.rows;
       }

@@ -288,37 +288,25 @@ exports.forceToggle = async (req, res, next) => {
   }
 };
 
-// 4. Delete Tea/Coffee Item (Admin Only)
+// 4. Delete Tea/Coffee/Snack Item (Admin Only - Hard Delete)
 exports.deleteTeaItem = async (req, res, next) => {
   const { id } = req.params;
   try {
     const itemRes = await db.query('SELECT * FROM tea_items WHERE id = $1', [id]);
     if (itemRes.rows.length === 0) {
-      return res.status(404).json({ error: 'Beverage item not found' });
+      return res.status(404).json({ error: 'Beverage or snack item not found' });
     }
 
-    // Check if there are orders referencing this tea item
-    const orderCountRes = await db.query('SELECT COUNT(*) AS total FROM tea_orders WHERE tea_item_id = $1', [id]);
-    const orderCount = orderCountRes.rows[0]?.total ?? 0;
+    // Explicitly delete any orders referencing this item from both tables
+    await db.query('DELETE FROM shared_snack_orders WHERE tea_item_id = $1', [id]);
+    await db.query('DELETE FROM tea_orders WHERE tea_item_id = $1', [id]);
 
-    let deletedItem;
-    if (orderCount > 0) {
-      // If historical orders exist, soft-delete: mark is_deleted = 1 and is_available = 0
-      // This preserves order history, financial records, and reports
-      const result = await db.query(
-        'UPDATE tea_items SET is_deleted = 1, is_available = 0 OUTPUT inserted.* WHERE id = $1',
-        [id]
-      );
-      deletedItem = result.rows[0];
-    } else {
-      // If no historical orders, safely hard-delete
-      const result = await db.query('DELETE FROM tea_items OUTPUT deleted.* WHERE id = $1', [id]);
-      deletedItem = result.rows[0];
-    }
+    // Permanently hard-delete the item from tea_items
+    const result = await db.query('DELETE FROM tea_items OUTPUT deleted.* WHERE id = $1', [id]);
 
     res.json({
-      message: 'Beverage item deleted successfully',
-      teaItem: deletedItem
+      message: 'Item permanently deleted successfully',
+      teaItem: result.rows[0]
     });
   } catch (error) {
     next(error);
