@@ -32,7 +32,7 @@ const compileReportData = async (filters) => {
   let query = `
     SELECT o.id, o.quantity, o.amount, o.status, o.order_date, o.created_at,
            o.sugar_preference, o.cup_type,
-           u.name as employee_name, u.email as employee_email, u.department,
+           u.name as employee_name, u.employee_id, u.department,
            t.name as tea_name, t.price as unit_price, t.item_type, COALESCE(t.category, 'common') AS item_category
     FROM tea_orders o
     JOIN users u ON o.user_id = u.id
@@ -75,7 +75,7 @@ const compileReportData = async (filters) => {
              WHEN s.shared_user_id IS NULL THEN u1.name + ' (Self)'
              ELSE u1.name + ' & ' + COALESCE(u2.name, '') + ' (Shared)'
            END AS employee_name,
-           u1.email AS employee_email,
+           u1.employee_id,
            u1.department,
            t.name AS tea_name, s.unit_price, t.item_type, COALESCE(t.category, 'common') AS item_category,
            1 AS is_shared

@@ -39,10 +39,9 @@ const swaggerDocument = {
               schema: {
                 type: "object",
                 properties: {
-                  email: { type: "string", example: "admin@teatime.com" },
-                  password: { type: "string", example: "admin123" }
+                  employee_id: { type: "string", example: "DT0019" }
                 },
-                required: ["email", "password"]
+                required: ["employee_id"]
               }
             }
           }

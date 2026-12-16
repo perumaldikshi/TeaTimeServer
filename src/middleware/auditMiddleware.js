@@ -105,8 +105,8 @@ const globalAuditMiddleware = (req, res, next) => {
 
                 // If login/register, check body for identity
                 let performerId = user?.id || null;
-                let performerName = user?.name || (req.body?.email ? `Email: ${req.body.email}` : 'Anonymous');
-                let performerEmail = user?.email || (req.body?.email ? req.body.email.trim().toLowerCase() : null);
+                let performerName = user?.name || (req.body?.employee_id ? `Employee ID: ${req.body.employee_id}` : 'Anonymous');
+                let performerEmail = user?.employee_id || (req.body?.employee_id ? req.body.employee_id.trim().toUpperCase() : null);
 
                 const action = resolveAction(method, originalUrl);
                 const sanitizedBody = sanitizeData(req.body);

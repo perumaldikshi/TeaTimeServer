@@ -206,7 +206,7 @@ exports.getOrderHistory = async (req, res, next) => {
     let selectQuery = `
       SELECT o.id, o.quantity, o.amount, o.status, o.order_date, o.created_at,
              o.sugar_preference, o.cup_type,
-             u.name as employee_name, u.email as employee_email, u.department,
+             u.name as employee_name, u.employee_id, u.department,
              t.name as tea_name, t.price as unit_price, t.item_type
       FROM tea_orders o
       JOIN users u ON o.user_id = u.id
@@ -247,8 +247,8 @@ exports.getOrderHistory = async (req, res, next) => {
 
     if (search && userRole === 'admin') {
       queryParams.push(`%${search}%`);
-      countQuery += ` AND (u.name LIKE $${queryParams.length} OR u.email LIKE $${queryParams.length} OR u.department LIKE $${queryParams.length})`;
-      selectQuery += ` AND (u.name LIKE $${queryParams.length} OR u.email LIKE $${queryParams.length} OR u.department LIKE $${queryParams.length})`;
+      countQuery += ` AND (u.name LIKE $${queryParams.length} OR u.employee_id LIKE $${queryParams.length} OR u.department LIKE $${queryParams.length})`;
+      selectQuery += ` AND (u.name LIKE $${queryParams.length} OR u.employee_id LIKE $${queryParams.length} OR u.department LIKE $${queryParams.length})`;
     }
 
     // Count query execution

@@ -70,7 +70,7 @@ exports.getColleagues = async (req, res, next) => {
   const today = new Date().toISOString().split('T')[0];
   try {
     const usersRes = await db.query(`
-      SELECT id, name, email, department 
+      SELECT id, employee_id, name, department 
       FROM users 
       WHERE role = 'employee' 
         AND is_active = 1 
@@ -103,8 +103,8 @@ exports.getActiveSharedSnack = async (req, res, next) => {
              s.primary_quantity, s.shared_quantity, s.additional_quantity,
              s.total_quantity, s.unit_price, s.amount, s.status, s.order_date, s.created_at,
              t.name AS snack_name, t.price AS original_price,
-             u1.name AS primary_user_name, u1.email AS primary_user_email, u1.department AS primary_user_department,
-             u2.name AS shared_user_name, u2.email AS shared_user_email, u2.department AS shared_user_department
+             u1.name AS primary_user_name, u1.employee_id AS primary_user_employee_id, u1.department AS primary_user_department,
+             u2.name AS shared_user_name, u2.employee_id AS shared_user_employee_id, u2.department AS shared_user_department
       FROM shared_snack_orders s
       JOIN tea_items t ON s.tea_item_id = t.id
       JOIN users u1 ON s.primary_user_id = u1.id
@@ -199,7 +199,7 @@ exports.placeSharedSnackOrder = async (req, res, next) => {
     if (!isSelf) {
       // Validate colleague
       const colleagueRes = await db.query(
-        'SELECT id, name, email FROM users WHERE id = $1 AND role = \'employee\' AND is_active = 1',
+        'SELECT id, employee_id, name FROM users WHERE id = $1 AND role = \'employee\' AND is_active = 1',
         [sharedWithUserId]
       );
       if (colleagueRes.rows.length === 0) {

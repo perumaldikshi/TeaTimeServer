@@ -30,7 +30,7 @@ const logAuditEvent = async ({
 
         const performerId = performedBy?.id || req?.user?.id || null;
         const performerName = performedBy?.name || req?.user?.name || (req?.user ? `User #${req.user.id}` : 'Anonymous/Direct Script');
-        const performerEmail = performedBy?.email || req?.user?.email || null;
+        const performerEmail = performedBy?.employee_id || performedBy?.email || req?.user?.employee_id || null;
 
         const detailsStr = typeof details === 'object' ? JSON.stringify(details) : (details || null);
 
