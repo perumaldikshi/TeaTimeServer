@@ -33,8 +33,8 @@ const config = {
     connectionTimeout: 30000,
     requestTimeout: 30000,
     options: {
-        encrypt: false,
-        trustServerCertificate: true,
+        encrypt: process.env.DB_ENCRYPT === 'false' ? false : true,
+        trustServerCertificate: process.env.DB_TRUST_CERT === 'false' ? false : true,
         useUTC: false,
         connectTimeout: 30000
     },
