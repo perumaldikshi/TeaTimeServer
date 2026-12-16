@@ -24,27 +24,54 @@ const writeDbLog = (entry) => {
     }
 };
 
+// const config = {
+//     user: process.env.DB_USER || 'sa',
+//     password: process.env.DB_PASSWORD,
+//     server: process.env.DB_SERVER || 'localhost', 
+//     database: process.env.DB_NAME || 'TeaTime',
+//     port: parseInt(process.env.DB_PORT, 10) || 1433,
+//     connectionTimeout: 30000,
+//     requestTimeout: 30000,
+//     options: {
+//         encrypt: process.env.DB_ENCRYPT === 'false' ? false : true,
+//         trustServerCertificate: process.env.DB_TRUST_CERT === 'false' ? false : true,
+//         useUTC: false,
+//         connectTimeout: 30000
+//     },
+//     pool: {
+//         max: 10,
+//         min: 0,
+//         idleTimeoutMillis: 30000
+//     }
+// };
 const config = {
-    user: process.env.DB_USER || 'sa',
+    user: process.env.DB_USER,
     password: process.env.DB_PASSWORD,
-    server: process.env.DB_SERVER || 'localhost', 
+    server: process.env.DB_SERVER || 'localhost',
     database: process.env.DB_NAME || 'TeaTime',
     port: parseInt(process.env.DB_PORT, 10) || 1433,
+
     connectionTimeout: 30000,
     requestTimeout: 30000,
+
     options: {
-        encrypt: process.env.DB_ENCRYPT === 'false' ? false : true,
-        trustServerCertificate: process.env.DB_TRUST_CERT === 'false' ? false : true,
+        encrypt: true,
+        trustServerCertificate:
+            process.env.DB_TRUST_CERT === 'true',
+
+        serverName:
+            process.env.DB_TLS_SERVER_NAME || 'DESKTOP-HND9SFG',
+
         useUTC: false,
         connectTimeout: 30000
     },
+
     pool: {
         max: 10,
         min: 0,
         idleTimeoutMillis: 30000
     }
 };
-
 let activePool = null;
 let isConnecting = false;
 
@@ -105,7 +132,9 @@ const initConnection = (retryCount = 0) => {
         });
 };
 
-initConnection();
+if (!process.env.VERCEL) {
+    initConnection();
+}
 
 const poolPromise = {
     then: (resolve, reject) => getPool().then(resolve, reject),
