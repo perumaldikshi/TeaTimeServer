@@ -1,16 +1,17 @@
 const db = require('../config/db');
+const bcrypt = require('bcryptjs');
 const auditService = require('../services/auditService');
 
 // 1. Employees Management
 exports.getEmployees = async (req, res, next) => {
   const { search, role, department } = req.query;
   try {
-    let query = 'SELECT id, employee_id, name, role, department, is_active, can_select_cup_type, can_view_all_orders, created_at FROM users WHERE 1=1';
+    let query = 'SELECT id, employee_id, email, name, role, department, is_active, can_select_cup_type, can_view_all_orders, created_at FROM users WHERE 1=1';
     const params = [];
 
     if (search) {
       params.push(`%${search}%`);
-      query += ` AND (name LIKE $${params.length} OR employee_id LIKE $${params.length} OR department LIKE $${params.length})`;
+      query += ` AND (name LIKE $${params.length} OR employee_id LIKE $${params.length} OR email LIKE $${params.length} OR department LIKE $${params.length})`;
     }
     if (role) {
       params.push(role);
@@ -30,25 +31,47 @@ exports.getEmployees = async (req, res, next) => {
 };
 
 exports.createEmployee = async (req, res, next) => {
-  const { employee_id, name, role, department, can_select_cup_type, can_view_all_orders } = req.body;
+  const { employee_id, email, password, name, role, department, can_select_cup_type, can_view_all_orders } = req.body;
   try {
-    if (!employee_id || !name || !role || !department) {
+    if (!name || !role || !department) {
       return res.status(400).json({ error: 'All fields are required' });
-    }
-
-    const trimmedEmployeeId = employee_id.trim().toUpperCase();
-
-    // Check employee_id uniqueness
-    const userExist = await db.query('SELECT id FROM users WHERE employee_id = $1', [trimmedEmployeeId]);
-    if (userExist.rows.length > 0) {
-      return res.status(400).json({ error: 'Employee ID already registered' });
     }
 
     const cupTypeVal = can_select_cup_type !== undefined ? Boolean(can_select_cup_type) : false;
     const viewOrdersVal = can_view_all_orders !== undefined ? Boolean(can_view_all_orders) : (role === 'admin');
 
+    if (role === 'admin') {
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required for admin accounts' });
+      }
+      const trimmedEmail = email.trim().toLowerCase();
+      const emailExist = await db.query('SELECT id FROM users WHERE email = $1', [trimmedEmail]);
+      if (emailExist.rows.length > 0) {
+        return res.status(400).json({ error: 'Email already registered' });
+      }
+      const passwordHash = await bcrypt.hash(password, 10);
+      const result = await db.query(
+        'INSERT INTO users (email, password_hash, name, role, department, can_select_cup_type, can_view_all_orders) OUTPUT inserted.id, inserted.employee_id, inserted.email, inserted.name, inserted.role, inserted.department, inserted.is_active, inserted.can_select_cup_type, inserted.can_view_all_orders, inserted.created_at VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [trimmedEmail, passwordHash, name.trim(), role, department.trim(), cupTypeVal, viewOrdersVal]
+      );
+      return res.status(201).json({
+        message: 'Admin account created successfully',
+        employee: result.rows[0]
+      });
+    }
+
+    if (!employee_id) {
+      return res.status(400).json({ error: 'Employee ID is required' });
+    }
+
+    const trimmedEmployeeId = employee_id.trim().toUpperCase();
+    const userExist = await db.query('SELECT id FROM users WHERE employee_id = $1', [trimmedEmployeeId]);
+    if (userExist.rows.length > 0) {
+      return res.status(400).json({ error: 'Employee ID already registered' });
+    }
+
     const result = await db.query(
-      'INSERT INTO users (employee_id, name, role, department, can_select_cup_type, can_view_all_orders) OUTPUT inserted.id, inserted.employee_id, inserted.name, inserted.role, inserted.department, inserted.is_active, inserted.can_select_cup_type, inserted.can_view_all_orders, inserted.created_at VALUES ($1, $2, $3, $4, $5, $6)',
+      'INSERT INTO users (employee_id, name, role, department, can_select_cup_type, can_view_all_orders) OUTPUT inserted.id, inserted.employee_id, inserted.email, inserted.name, inserted.role, inserted.department, inserted.is_active, inserted.can_select_cup_type, inserted.can_view_all_orders, inserted.created_at VALUES ($1, $2, $3, $4, $5, $6)',
       [trimmedEmployeeId, name.trim(), role, department.trim(), cupTypeVal, viewOrdersVal]
     );
 
@@ -63,7 +86,7 @@ exports.createEmployee = async (req, res, next) => {
 
 exports.updateEmployee = async (req, res, next) => {
   const { id } = req.params;
-  const { employee_id, name, role, department, is_active, can_select_cup_type, can_view_all_orders } = req.body;
+  const { employee_id, email, password, name, role, department, is_active, can_select_cup_type, can_view_all_orders } = req.body;
   try {
     // Check if employee exists
     const empRes = await db.query('SELECT * FROM users WHERE id = $1', [id]);
@@ -72,24 +95,39 @@ exports.updateEmployee = async (req, res, next) => {
     }
 
     const currentEmp = empRes.rows[0];
-    const updatedEmployeeId = employee_id !== undefined ? employee_id.trim().toUpperCase() : currentEmp.employee_id;
-    const updatedName = name !== undefined ? name.trim() : currentEmp.name;
     const updatedRole = role !== undefined ? role : currentEmp.role;
+    const updatedEmployeeId = updatedRole === 'admin'
+      ? null
+      : (employee_id !== undefined && employee_id !== null ? employee_id.trim().toUpperCase() : currentEmp.employee_id);
+    const updatedEmail = email !== undefined ? (email ? email.trim().toLowerCase() : null) : currentEmp.email;
+    const updatedName = name !== undefined ? name.trim() : currentEmp.name;
     const updatedDept = department !== undefined ? department.trim() : currentEmp.department;
     const updatedIsActive = is_active !== undefined ? is_active : currentEmp.is_active;
     const updatedCanSelectCupType = can_select_cup_type !== undefined ? Boolean(can_select_cup_type) : currentEmp.can_select_cup_type;
     const updatedCanViewAllOrders = can_view_all_orders !== undefined ? Boolean(can_view_all_orders) : currentEmp.can_view_all_orders;
 
-    if (employee_id !== undefined && updatedEmployeeId !== currentEmp.employee_id) {
+    if (updatedEmployeeId && updatedEmployeeId !== currentEmp.employee_id) {
       const dupCheck = await db.query('SELECT id FROM users WHERE employee_id = $1 AND id != $2', [updatedEmployeeId, id]);
       if (dupCheck.rows.length > 0) {
         return res.status(400).json({ error: 'Employee ID already registered' });
       }
     }
 
+    if (updatedEmail && updatedEmail !== currentEmp.email) {
+      const dupEmail = await db.query('SELECT id FROM users WHERE email = $1 AND id != $2', [updatedEmail, id]);
+      if (dupEmail.rows.length > 0) {
+        return res.status(400).json({ error: 'Email already registered' });
+      }
+    }
+
+    let updatedPasswordHash = currentEmp.password_hash;
+    if (password) {
+      updatedPasswordHash = await bcrypt.hash(password, 10);
+    }
+
     const result = await db.query(
-      'UPDATE users SET employee_id = $1, name = $2, role = $3, department = $4, is_active = $5, can_select_cup_type = $6, can_view_all_orders = $7 OUTPUT inserted.id, inserted.employee_id, inserted.name, inserted.role, inserted.department, inserted.is_active, inserted.can_select_cup_type, inserted.can_view_all_orders WHERE id = $8',
-      [updatedEmployeeId, updatedName, updatedRole, updatedDept, updatedIsActive, updatedCanSelectCupType, updatedCanViewAllOrders, id]
+      'UPDATE users SET employee_id = $1, email = $2, password_hash = $3, name = $4, role = $5, department = $6, is_active = $7, can_select_cup_type = $8, can_view_all_orders = $9 OUTPUT inserted.id, inserted.employee_id, inserted.email, inserted.name, inserted.role, inserted.department, inserted.is_active, inserted.can_select_cup_type, inserted.can_view_all_orders WHERE id = $10',
+      [updatedEmployeeId, updatedEmail, updatedPasswordHash, updatedName, updatedRole, updatedDept, updatedIsActive, updatedCanSelectCupType, updatedCanViewAllOrders, id]
     );
 
     res.json({

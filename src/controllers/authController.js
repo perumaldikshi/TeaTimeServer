@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const auditService = require('../services/auditService');
 require('dotenv').config();
@@ -8,25 +9,46 @@ const rawExpiresIn = process.env.JWT_EXPIRES_IN || '7d';
 const JWT_EXPIRES_IN = /^\d+$/.test(rawExpiresIn) ? parseInt(rawExpiresIn, 10) : rawExpiresIn;
 
 exports.register = async (req, res, next) => {
-  const { employee_id, name, role, department } = req.body;
+  const { employee_id, email, password, name, role, department } = req.body;
   try {
-    if (!employee_id || !name || !role || !department) {
+    if (!name || !role || !department) {
       return res.status(400).json({ error: 'All fields are required' });
     }
-
-    const trimmedEmployeeId = employee_id.trim().toUpperCase();
 
     if (role !== 'admin' && role !== 'employee') {
       return res.status(400).json({ error: 'Invalid role' });
     }
 
-    // Check if user already exists
+    if (role === 'admin') {
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required for admin' });
+      }
+      const trimmedEmail = email.trim().toLowerCase();
+      const userExist = await db.query('SELECT id FROM users WHERE email = $1', [trimmedEmail]);
+      if (userExist.rows.length > 0) {
+        return res.status(400).json({ error: 'Email already registered' });
+      }
+      const passwordHash = await bcrypt.hash(password, 10);
+      const result = await db.query(
+        'INSERT INTO users (email, password_hash, name, role, department) OUTPUT inserted.id, inserted.email, inserted.name, inserted.role, inserted.department, inserted.created_at VALUES ($1, $2, $3, $4, $5)',
+        [trimmedEmail, passwordHash, name.trim(), role, department.trim()]
+      );
+      return res.status(201).json({
+        message: 'User registered successfully',
+        user: result.rows[0]
+      });
+    }
+
+    if (!employee_id) {
+      return res.status(400).json({ error: 'Employee ID is required' });
+    }
+
+    const trimmedEmployeeId = employee_id.trim().toUpperCase();
     const userExist = await db.query('SELECT id FROM users WHERE employee_id = $1', [trimmedEmployeeId]);
     if (userExist.rows.length > 0) {
       return res.status(400).json({ error: 'Employee ID already registered' });
     }
 
-    // Insert user
     const result = await db.query(
       'INSERT INTO users (employee_id, name, role, department) OUTPUT inserted.id, inserted.employee_id, inserted.name, inserted.role, inserted.department, inserted.created_at VALUES ($1, $2, $3, $4)',
       [trimmedEmployeeId, name.trim(), role, department.trim()]
@@ -34,13 +56,7 @@ exports.register = async (req, res, next) => {
 
     res.status(201).json({
       message: 'User registered successfully',
-      user: {
-        id: result.rows[0].id,
-        employee_id: result.rows[0].employee_id,
-        name: result.rows[0].name,
-        role: result.rows[0].role,
-        department: result.rows[0].department
-      }
+      user: result.rows[0]
     });
   } catch (error) {
     next(error);
@@ -48,24 +64,65 @@ exports.register = async (req, res, next) => {
 };
 
 exports.login = async (req, res, next) => {
-  const { employee_id } = req.body;
+  const { employee_id, email, password } = req.body;
   try {
-    if (!employee_id || !employee_id.trim()) {
-      return res.status(400).json({ error: 'Employee ID is required' });
-    }
+    let user = null;
 
-    const trimmedEmployeeId = employee_id.trim().toUpperCase();
+    // Admin Login (Email + Password)
+    if (email !== undefined || password !== undefined) {
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required' });
+      }
 
-    // Query user by Employee ID
-    const result = await db.query('SELECT * FROM users WHERE employee_id = $1', [trimmedEmployeeId]);
-    if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid Employee ID' });
-    }
+      const trimmedEmail = email.trim().toLowerCase();
+      const result = await db.query('SELECT * FROM users WHERE email = $1', [trimmedEmail]);
+      if (result.rows.length === 0) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
 
-    const user = result.rows[0];
+      user = result.rows[0];
+      if (!user.is_active) {
+        return res.status(403).json({ error: 'Your account has been deactivated' });
+      }
 
-    if (!user.is_active) {
-      return res.status(403).json({ error: 'Your account has been deactivated' });
+      if (!user.password_hash) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      const isMatch = await bcrypt.compare(password, user.password_hash);
+      if (!isMatch) {
+        if (user.role === 'admin' || trimmedEmail.includes('admin')) {
+          await auditService.logAuditEvent({
+            req,
+            action: 'ADMIN_LOGIN_FAILED',
+            targetUserId: user.id,
+            targetUserName: user.name,
+            targetUserEmail: user.email,
+            details: { reason: 'Incorrect password attempt' }
+          });
+        }
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+    } else {
+      // Employee Login (Employee ID only)
+      if (!employee_id || !employee_id.trim()) {
+        return res.status(400).json({ error: 'Employee ID is required' });
+      }
+
+      const trimmedEmployeeId = employee_id.trim().toUpperCase();
+      const result = await db.query('SELECT * FROM users WHERE employee_id = $1', [trimmedEmployeeId]);
+      if (result.rows.length === 0) {
+        return res.status(401).json({ error: 'Invalid Employee ID' });
+      }
+
+      user = result.rows[0];
+      if (user.role === 'admin') {
+        return res.status(403).json({ error: 'Admin must log in with email and password' });
+      }
+
+      if (!user.is_active) {
+        return res.status(403).json({ error: 'Your account has been deactivated' });
+      }
     }
 
     if (user.role === 'admin') {
@@ -74,8 +131,8 @@ exports.login = async (req, res, next) => {
         action: 'ADMIN_LOGIN_SUCCESS',
         targetUserId: user.id,
         targetUserName: user.name,
-        targetUserEmail: user.employee_id,
-        details: { note: 'Admin successfully logged in with Employee ID' }
+        targetUserEmail: user.email,
+        details: { note: 'Admin successfully logged in' }
       });
     }
 
@@ -83,6 +140,7 @@ exports.login = async (req, res, next) => {
     const tokenPayload = {
       id: user.id,
       employee_id: user.employee_id,
+      email: user.email,
       name: user.name,
       role: user.role,
       department: user.department,
@@ -97,6 +155,7 @@ exports.login = async (req, res, next) => {
       user: {
         id: user.id,
         employee_id: user.employee_id,
+        email: user.email,
         name: user.name,
         role: user.role,
         department: user.department,
